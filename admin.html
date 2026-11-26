@@ -1,0 +1,239 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AREEZ | Admin Panel</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 25px;
+      background: #090909;
+      color: #f5d27a;
+      font-family: Arial, sans-serif;
+    }
+    .container {
+      max-width: 650px;
+      margin: 35px auto;
+      padding: 25px;
+      background: #151515;
+      border: 1px solid #b88a35;
+      border-radius: 12px;
+    }
+    h1, h2 { text-align: center; color: #e8bd62; }
+    input, textarea, select, button {
+      width: 100%;
+      padding: 13px;
+      margin: 9px 0;
+      border-radius: 6px;
+      border: 1px solid #9b742e;
+      font-size: 15px;
+    }
+    input, textarea, select {
+      background: #080808;
+      color: white;
+    }
+    button {
+      background: #c69a43;
+      color: #111;
+      font-weight: bold;
+      cursor: pointer;
+    }
+    button:hover { background: #edc66d; }
+    .hidden { display: none; }
+    .poetry-item {
+      border: 1px solid #765b2b;
+      padding: 15px;
+      margin-top: 12px;
+      border-radius: 8px;
+      color: white;
+      white-space: pre-wrap;
+    }
+    .delete-btn {
+      background: #a83232;
+      color: white;
+      border: none;
+    }
+    #message {
+      text-align: center;
+      color: #f5d27a;
+      white-space: pre-wrap;
+    }
+  </style>
+</head>
+<body>
+
+<div class="container">
+  <h1>AREEZ</h1>
+  <h2>Admin Login</h2>
+
+  <div id="loginBox">
+    <input type="email" id="email" placeholder="Admin Email">
+    <input type="password" id="password" placeholder="Admin Password">
+    <button id="loginBtn">Login</button>
+  </div>
+
+  <div id="dashboard" class="hidden">
+    <h2>Add New Poetry</h2>
+
+    <input type="text" id="title" placeholder="Poetry Title">
+
+    <select id="category">
+      <option value="Sad Poetry">Sad Poetry</option>
+      <option value="Love Poetry">Love Poetry</option>
+      <option value="Ghazal">Ghazal</option>
+      <option value="Urdu Poetry">Urdu Poetry</option>
+    </select>
+
+    <textarea id="poetryText" rows="7"
+      placeholder="Yahan apni poetry likhein..."></textarea>
+
+    <button id="addBtn">Publish Poetry</button>
+
+    <h2>Published Poetry</h2>
+    <div id="poetryList"></div>
+
+    <button id="logoutBtn">Logout</button>
+  </div>
+
+  <p id="message"></p>
+</div>
+
+<script type="module">
+  import { auth, db } from "./firebase-config.js";
+
+  import {
+    signInWithEmailAndPassword,
+    onAuthStateChanged,
+    signOut
+  } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
+
+  import {
+    collection, addDoc, getDocs, deleteDoc, doc,
+    serverTimestamp, query, orderBy
+  } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
+
+  const ADMIN_UID = "jratSajFmsUFDrlSJ4Ad5Yhtisk1";
+
+  const loginBox = document.getElementById("loginBox");
+  const dashboard = document.getElementById("dashboard");
+  const message = document.getElementById("message");
+
+  document.getElementById("loginBtn").addEventListener("click", async () => {
+    const email = document.getElementById("email").value.trim();
+    const password = document.getElementById("password").value;
+
+    try {
+      message.textContent = "Logging in...";
+      const result = await signInWithEmailAndPassword(auth, email, password);
+
+      if (result.user.uid !== ADMIN_UID) {
+        await signOut(auth);
+        message.textContent = "Access denied: You are not the AREEZ admin.";
+        return;
+      }
+    } catch (error) {
+      message.textContent = "Login Error: " + error.message;
+    }
+  });
+
+  onAuthStateChanged(auth, async (user) => {
+    if (user && user.uid === ADMIN_UID) {
+      loginBox.classList.add("hidden");
+      dashboard.classList.remove("hidden");
+      message.textContent = "Welcome to AREEZ Admin Panel";
+      await loadPoetry();
+    } else {
+      loginBox.classList.remove("hidden");
+      dashboard.classList.add("hidden");
+    }
+  });
+
+  document.getElementById("addBtn").addEventListener("click", async () => {
+    const title = document.getElementById("title").value.trim();
+    const category = document.getElementById("category").value;
+    const text = document.getElementById("poetryText").value.trim();
+
+    if (!title || !text) {
+      message.textContent = "Please enter title and poetry.";
+      return;
+    }
+
+    try {
+      await addDoc(collection(db, "poetry"), {
+        title,
+        category,
+        text,
+        createdAt: serverTimestamp()
+      });
+
+      document.getElementById("title").value = "";
+      document.getElementById("poetryText").value = "";
+      message.textContent = "Poetry published successfully!";
+      await loadPoetry();
+    } catch (error) {
+      message.textContent = "Publish Error: " + error.message;
+    }
+  });
+
+  async function loadPoetry() {
+    const list = document.getElementById("poetryList");
+    list.innerHTML = "Loading...";
+
+    try {
+      const q = query(collection(db, "poetry"), orderBy("createdAt", "desc"));
+      const snapshot = await getDocs(q);
+      list.innerHTML = "";
+
+      if (snapshot.empty) {
+        list.textContent = "No poetry published yet.";
+        return;
+      }
+
+      snapshot.forEach((item) => {
+        const data = item.data();
+        const card = document.createElement("div");
+        card.className = "poetry-item";
+
+        const heading = document.createElement("h3");
+        heading.textContent = data.title || "Untitled";
+
+        const category = document.createElement("p");
+        category.textContent = data.category || "";
+
+        const content = document.createElement("p");
+        content.textContent = data.text || "";
+
+        const del = document.createElement("button");
+        del.className = "delete-btn";
+        del.textContent = "Delete Poetry";
+        del.addEventListener("click", async () => {
+          if (confirm("Are you sure you want to delete this poetry?")) {
+            try {
+              await deleteDoc(doc(db, "poetry", item.id));
+              message.textContent = "Poetry deleted.";
+              await loadPoetry();
+            } catch (error) {
+              message.textContent = "Delete Error: " + error.message;
+            }
+          }
+        });
+
+        card.append(heading, category, content, del);
+        list.appendChild(card);
+      });
+    } catch (error) {
+      list.textContent = "Error: " + error.message;
+    }
+  }
+
+  document.getElementById("logoutBtn").addEventListener("click", async () => {
+    await signOut(auth);
+    message.textContent = "You have logged out.";
+  });
+</script>
+
+</body>
+</html>
